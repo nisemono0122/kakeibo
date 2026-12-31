@@ -336,6 +336,9 @@
     .sheet{max-width:580px}
   }
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-f-192.png">
+<link rel="apple-touch-icon" href="./icon-f-192.png">
 </head>
 <body>
 <div class="wrap">
@@ -528,7 +531,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 (function(){
   "use strict";
   // 自動更新：公開側の version.json が新しければキャッシュを回避して再読み込み
-  const APP_VERSION = "v17";
+  const APP_VERSION = "v18";
   (async function(){
     try{
       const r = await fetch("version.json?t="+Date.now(), {cache:"no-store"});

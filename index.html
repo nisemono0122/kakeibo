@@ -2,10 +2,10 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#4f7cff">
+<meta name="theme-color" content="#5351bc">
 <title>かんたん家計簿</title>
 <style>
   :root{
@@ -288,13 +288,60 @@
 
   .footer{text-align:center;font-size:11px;color:var(--sub);margin-top:18px}
   .footer button{background:none;border:none;color:var(--sub);text-decoration:underline;font-size:11px;cursor:pointer}
+
+  :root{--accent:#5351bc;--bg:#f1f1fc;--sub:#62677e;--track:#e6e6fa}
+  @media(prefers-color-scheme:dark){:root{--bg:#141421;--accent:#aaa7ff;--sub:#b6b8d1;--track:#35354e}}
+  header{margin:0 0 8px;gap:12px}
+  header h1{font-size:15px;white-space:nowrap}
+  #syncStatus{font-size:12px;text-align:right;color:var(--accent)}
+  .monthnav{background:none;box-shadow:none;margin:0 auto 8px;max-width:320px;padding:0}
+  .card{border-radius:21px}
+  .budgetRing{width:min(60vw,228px);aspect-ratio:1;margin:2px auto 16px;border-radius:50%;padding:clamp(13px,4vw,18px);background:conic-gradient(var(--arc) var(--used),var(--track) 0)}
+  .ringCenter{background:var(--card);border-radius:50%;height:100%;display:grid;align-content:center;text-align:center;gap:5px;container-type:inline-size}
+  .ringCenter .hbig{font-size:min(16cqw,32px)}
+  .ringCenter small{color:var(--accent);font-weight:600}
+  .hero .hsub{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--ink)}
+  .summary{display:block;padding:18px 20px 6px}
+  .summary h2{color:var(--ink);margin:0 0 4px}
+  .summary .stat{display:flex;align-items:center;justify-content:space-between;box-shadow:none;border-radius:0;padding:12px 0}
+  .stat+.stat{border-top:1px solid var(--line)}
+  .summary .t{font-size:14px;margin:0}
+  .summary .v{color:var(--ink)}
+  .dock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,520px);display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);box-shadow:0 -3px 20px #24225110;z-index:20;padding:9px 0 calc(9px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+  .dock button{border:0;background:none;font-size:14px;color:var(--sub);cursor:pointer;padding:0}
+  .dock button.on{color:var(--accent);font-weight:700}
+  .dock .fab{position:static;transform:none;background:#5351bc;color:white;font-size:28px;width:48px;height:48px;border-radius:50%;justify-self:center}
+  .dock .fab:active{transform:scale(.96)}
+  #viewSeg{scroll-margin-top:12px}
+
+  .dashboard>section{min-width:0}
+  @media(max-width:480px){
+    .wrap{padding:12px}
+    .seg button{padding-inline:3px}
+    .sheet input,.sheet select{font-size:16px}
+    .dock button{min-height:44px}
+    .ringCenter .hbig{font-size:min(14cqw,30px)}
+  }
+  @media(min-width:900px){
+    .wrap{max-width:1180px;padding:24px 28px}
+    header{min-height:44px;margin-bottom:24px}
+    header h1{font-size:19px}
+    .monthnav{position:absolute;top:24px;left:50%;transform:translateX(-50%);width:310px;height:44px}
+    #syncStatus{max-width:26%}
+    .dashboard{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:24px}
+    #viewSeg{background:var(--card);box-shadow:var(--shadow);padding:6px;border-radius:16px}
+    #viewSeg button{min-height:40px}
+    #viewSeg button.on{background:#5351bc;color:white}
+    .dock{max-width:620px;width:620px}
+    .sheet{max-width:580px}
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>💰 かんたん家計簿</h1>
-    <button class="gear" id="openSettings" aria-label="設定">⚙</button>
+    <span id="syncStatus">—</span>
   </header>
 
   <div class="monthnav">
@@ -304,15 +351,16 @@
   </div>
   <input type="month" id="monthPick">
 
+  <main class="dashboard">
+  <section aria-label="月の予算">
   <div class="card hero" id="hero"></div>
-  <div id="alertBox"></div>
-  <div class="card pig" id="savings" style="display:none"></div>
-
-  <div class="summary">
+  <div class="card summary"><h2 id="flowTitle">お金の流れ</h2>
     <div class="stat"><div class="t">収入</div><div class="v plus" id="sumIn">¥0</div></div>
     <div class="stat"><div class="t">支出</div><div class="v minus" id="sumOut">¥0</div></div>
     <div class="stat"><div class="t">貯蓄</div><div class="v save" id="sumSave">¥0</div></div>
   </div>
+  <div id="alertBox"></div>
+  <div class="card pig" id="savings" style="display:none"></div>
   <div id="level4"></div>
   <div id="creditSummary"></div>
   <div id="ivc3"></div>
@@ -322,6 +370,8 @@
     <div id="catBudget"></div>
   </div>
 
+  </section>
+  <section aria-label="記録と分析">
   <div class="seg viewseg" id="viewSeg">
     <button data-v="list" class="on">リスト</button>
     <button data-v="cal">カレンダー</button>
@@ -334,10 +384,12 @@
   <div id="table" style="display:none"></div>
   <div id="analysis" style="display:none"></div>
 
+  </section>
+  </main>
   <div class="footer">
     <button id="cloudSync">🔄 クラウド同期</button> ・
     <button id="importStmt">📄 カード明細を取り込み</button><br>
-    <span id="syncStatus">—</span><br>
+
     <button id="export">バックアップ書き出し</button> ・
     <button id="import">読み込み</button> ・
     <button id="setPw">パスワード再入力</button> ・
@@ -345,7 +397,11 @@
   </div>
 </div>
 
-<button class="fab" id="fab">＋ 記録する</button>
+<nav class="dock" aria-label="メインメニュー">
+  <button id="homeJump" class="on">ホーム</button><button id="listJump">履歴</button>
+  <button class="fab" id="fab" aria-label="記録する">＋</button>
+  <button id="analysisJump">分析</button><button id="openSettings">設定</button>
+</nav>
 
 <!-- 記録モーダル -->
 <div class="modal" id="modal">
@@ -472,7 +528,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 (function(){
   "use strict";
   // 自動更新：公開側の version.json が新しければキャッシュを回避して再読み込み
-  const APP_VERSION = "v16g";
+  const APP_VERSION = "v17";
   (async function(){
     try{
       const r = await fetch("version.json?t="+Date.now(), {cache:"no-store"});
@@ -707,6 +763,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
       else if(r.type==="saving") saving+=r.amount;
       else { expense+=r.amount; byCat[r.cat]=(byCat[r.cat]||0)+r.amount; }
     });
+    $("flowTitle").textContent = (view.getMonth()+1)+"月のお金の流れ";
     $("sumIn").textContent = yen(income);
     $("sumOut").textContent = yen(expense);
     $("sumSave").textContent = yen(saving);
@@ -766,7 +823,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
       const remain = tb - expense;
       const ratio = Math.min(expense/tb, 1)*100;
       const over = remain < 0;
-      const col = over ? "var(--minus)" : ratio>=85 ? "var(--warn)" : "var(--accent)";
+      const col = over ? "var(--minus)" : "var(--accent)";
       const modeTxt = config.budgetMode==="income" ? " ・自動(収入)" : config.budgetMode==="total" ? " ・自動(総予算)" : "";
       const now = new Date();
       const isCur = mk === monthKey(now);
@@ -793,10 +850,12 @@ window.KAKEIBO_EMBEDDED = null;</script>
         }
       }
       hero.innerHTML = `
-        <div class="htop"><span class="htitle">${over?"予算オーバー":"今月の残り予算"}${modeTxt}</span></div>
-        <div class="hbig ${over?"over":""}">${(over?"−":"")+yen(Math.abs(remain))}</div>
-        <div class="htrack"><div class="hfill" style="width:${ratio}%;background:${col}"></div></div>
-        <div class="hsub">予算 ${yen(tb)} ・ 支出 ${yen(expense)}</div>
+        <div class="budgetRing" style="--used:${Math.max(0,ratio)}%;--arc:${col}">
+          <div class="ringCenter"><span class="htitle">${over?"予算オーバー":"残り予算"}</span>
+            <div class="hbig ${over?"over":""}">${yen(Math.abs(remain))}</div>
+            <small>予算の${pct(expense,tb)}%を使用</small></div>
+        </div>
+        <div class="hsub"><span>支出 ${yen(expense)}</span><span>予算 ${yen(tb)}${modeTxt}</span></div>
         ${perdayHTML}${warnHTML}`;
     }
 
@@ -1147,6 +1206,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 
   // ===== 表示切替 =====
   function applyView(){
+    updateDock();
     document.querySelectorAll("#viewSeg button").forEach(b=> b.classList.toggle("on", b.dataset.v===currentView));
     $("history").style.display  = currentView==="list"     ? "block":"none";
     $("calendar").style.display = currentView==="cal"      ? "block":"none";
@@ -1644,6 +1704,20 @@ window.KAKEIBO_EMBEDDED = null;</script>
   }
   window.kakeiboEncrypt = encryptData;  // 公開ツール用（暗号化を再利用）
 
+  $("homeJump").onclick=()=>window.scrollTo(0,0);
+  for(const v of ["list","analysis"]) $(v+"Jump").onclick=()=>{
+    currentView=v;
+    applyView();
+    $("viewSeg").scrollIntoView();
+  };
+  function updateDock(){
+    const below=matchMedia("(min-width:900px)").matches ? window.scrollY>20 : $("viewSeg").getBoundingClientRect().top<window.innerHeight/2;
+    $("homeJump").classList.toggle("on",!below);
+    $("analysisJump").classList.toggle("on",below && currentView==="analysis");
+    $("listJump").classList.toggle("on",below && currentView!=="analysis");
+  }
+  window.addEventListener("resize",updateDock);
+  window.addEventListener("scroll",updateDock,{passive:true});
   function setSync(msg){ const el=$("syncStatus"); if(el) el.textContent=msg; }
   function mergeCloud(cloud){
     const cd = Array.isArray(cloud.data) ? cloud.data : [];

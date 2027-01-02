@@ -342,6 +342,14 @@
   #voiceApply:disabled{opacity:.45}
   @media(max-width:420px){.dock button:not(.fab){font-size:12px}}
 #listen[hidden]{display:none} #voiceDialog .sheet{max-height:92dvh;overflow:auto} #voiceDialog p{margin:8px 0} #voiceDialog .hint{font-size:12px}
+#batchRows fieldset{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:1px solid var(--line);border-radius:16px;margin:12px 0;padding:12px}
+#batchRows legend{font-weight:bold;color:var(--accent)}
+#batchRows label{min-width:0;margin:0}
+#batchRows label:first-of-type{grid-column:1/-1}
+#batchRows input:not([type=checkbox]),#batchRows select{width:100%;min-width:0;min-height:42px;font-size:16px;padding:6px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px}
+#batchRows input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+#batchSave:disabled{opacity:.45}
+@media(max-width:370px){#batchRows fieldset{grid-template-columns:minmax(0,1fr)}}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-f-192.png">
@@ -415,10 +423,18 @@
 </nav>
 
 <!-- 記録モーダル -->
+<div class="modal" id="batchDialog" role="dialog" aria-modal="true" aria-label="複数の支出を確認">
+<form class="sheet" id="batchForm">
+<h3>支出をまとめて確認</h3>
+<p class="hint">指定がない日付は今日、支払いは現金です。各支出は「必要」で登録します。</p>
+<div id="batchRows"></div>
+<button class="save" id="batchSave" type="submit"></button>
+<button class="ghost" type="button" id="batchBack">音声の文章に戻る（一覧の修正は破棄）</button>
+</form></div>
 <div class="modal" id="voiceDialog" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
   <div class="sheet">
     <h3 id="voiceTitle">声で支出を入力</h3>
-    <p>例：今日、クレジットカードで2,520円、ダイソーで使った</p>
+    <p>例：スーパーで2,000円、次はコンビニで300円。</p>
     <button class="save" id="listen">🎙 話す</button>
     <p class="hint">音声の認識にブラウザ提供元のサーバーが使われる場合があります。家計簿には録音を保存しません。</p>
     <label for="spoken">聞き取った内容（修正できます）</label>
@@ -552,7 +568,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 (function(){
   "use strict";
   // 自動更新：公開側の version.json が新しければキャッシュを回避して再読み込み
-  const APP_VERSION = "v21";
+  const APP_VERSION = "v22";
   (async function(){
     try{
       const r = await fetch("version.json?t="+Date.now(), {cache:"no-store"});
@@ -1413,7 +1429,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
     $("listen").hidden=!Speech;
     if(android){
       const tip=$("voiceTitle").nextElementSibling;
-      tip.textContent="下の文字欄を押し、キーボードのマイクで話してください。例：今日、クレジットカードで2,520円、ダイソーで使ってます。";
+      tip.textContent="下の文字欄を押し、キーボードのマイクで話してください。例：スーパーで2,000円、次はコンビニで300円。";
       $("voiceClose").before($("listen"),$("voiceDialog").querySelector(".hint"));
     }
     finishVoice(android||!Speech?"キーボードのマイクを押して話してください。":voiceHint);
@@ -1481,10 +1497,86 @@ window.KAKEIBO_EMBEDDED = null;</script>
     capture(session);
   };
 
+  function voiceEntries(raw){
+    if((raw.match(/円/g)||[]).length<=1 && !/次の支出|次の記録|次は|次に/.test(raw))return [voiceDraft(raw)];
+    const chunks=raw.normalize("NFKC").split(/(?:次の支出|次の記録|次は|次に|それから|[。;\n]+)/).map(x=>x.trim()).filter(x=>x&&!/^[、,]+$/.test(x));
+    const entries=[];
+    for(const chunk of chunks){
+      const amounts=[...chunk.matchAll(/[0-9〇零一二三四五六七八九十百千万]\s*円/g)];
+      let start=0;
+      for(let i=1;i<amounts.length;i++){
+        const prev=amounts[i-1],end=prev.index+prev[0].length;
+        const gap=chunk.slice(end,amounts[i].index);
+        const split=gap.match(/^(?:で使った|使いました|でした|です|支払いました|払った)?\s*(?:[、,]|そして|あと|と)/);
+        const boundary=end+(split?split[0].length:0);
+        entries.push(chunk.slice(start,boundary).replace(/(?:そして|あと|と)$/,""));
+        start=boundary;
+      }
+      entries.push(chunk.slice(start));
+    }
+    if(!entries.length)throw Error("店名と金額を話してください。");
+    return entries.map((part,i)=>{
+      try{return voiceDraft(part)}
+      catch{throw Error((i+1)+"件目の金額や日付を確認してください。例：スーパーで2,000円、次はコンビニで300円")}
+    });
+  }
+  function batchReview(drafts){
+    const box=$("batchRows");
+    box.replaceChildren();
+    drafts.forEach((draft,i)=>{
+      const row=document.createElement("fieldset");
+      row.innerHTML='<legend>'+(i+1)+'件目</legend><label>メモ<input name="memo"></label><label>金額（円）<input name="amount" type="number" inputmode="numeric" required min="1" max="999999999"></label><label>日付<input name="date" type="date" required></label><label>カテゴリ<select name="cat"></select></label><label>支払い<select name="pay"></select></label><label><input type="checkbox" name="skip"> 今回は除外</label>';
+      for(const [key,items] of [["cat",CATS.expense],["pay",PAYS]]){
+        for(const item of items)row.elements[key].add(new Option(item.name,item.k));
+      }
+      for(const key of ["amount","memo","date","cat","pay"])row.elements[key].value=draft[key];
+      box.append(row);
+    });
+    closeVoice();
+    $("batchDialog").classList.add("show");
+    $("batchForm").scrollTop=0;
+    batchTotal();
+  }
+  function selectedRows(){
+    return Array.from($("batchRows").children).filter(row=>!row.elements.skip.checked);
+  }
+  function batchTotal(){
+    for(const row of $("batchRows").children){
+      for(const el of row.elements)if(el.name!=="skip")el.disabled=row.elements.skip.checked;
+    }
+    const rows=selectedRows();
+    $("batchSave").disabled=!rows.length;
+    $("batchSave").textContent=rows.length+"件を保存（合計 "+yen(rows.reduce((a,r)=>a+Number(r.elements.amount.value),0))+"）";
+  }
+  $("batchRows").oninput=batchTotal;
+  $("batchBack").onclick=()=>{
+    $("batchDialog").classList.remove("show");
+    $("voiceDialog").classList.add("show");
+    field.focus();
+  };
+  $("batchForm").onsubmit=e=>{
+    e.preventDefault();
+    if(!$("batchDialog").classList.contains("show"))return;
+    const records=selectedRows().map(row=>{
+      const f=row.elements;
+      const rec={id:newId(),type:"expense",level:"blue",ivc:"consume",date:f.date.value,amount:Number(f.amount.value),cat:f.cat.value,pay:f.pay.value,memo:f.memo.value.trim()};
+      if(rec.pay==="credit")rec.billed=false;
+      return rec;
+    });
+    if(!records.length)return;
+    const previous=data;
+    data=data.concat(records);
+    try{saveData()}catch{data=previous;alert("保存できませんでした。端末の空き容量を確認してください。");return}
+    $("batchDialog").classList.remove("show");
+    view=new Date(records[0].date.slice(0,7)+"-01T00:00:00");
+    render();
+  };
+
+
   $("voiceApply").onclick=()=>{
     finishVoice("");
     let draft;
-    try{draft=voiceDraft($("spoken").value)}
+    try{const entries=voiceEntries(field.value); if(entries.length>1)return batchReview(entries); draft=entries[0]}
     catch(e){$("voiceStatus").textContent=e.message;return}
     const {amount,date,memo,cat,pay,defaultPay}=draft;
     closeVoice();

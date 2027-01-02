@@ -552,7 +552,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 (function(){
   "use strict";
   // 自動更新：公開側の version.json が新しければキャッシュを回避して再読み込み
-  const APP_VERSION = "v20";
+  const APP_VERSION = "v21";
   (async function(){
     try{
       const r = await fetch("version.json?t="+Date.now(), {cache:"no-store"});
@@ -1376,7 +1376,11 @@ window.KAKEIBO_EMBEDDED = null;</script>
     const payments=[["credit",/(?:楽天|クレジット|イオン|三井住友|JCB|VISA)?カード|クレカ/i],["emoney",/電子マネー|PayPay|ペイペイ|Suica|スイカ|楽天ペイ|交通系IC/i],["bank",/口座引き?落とし?|口座振替/],["cash",/現金/]];
     const payment=payments.find(([,re])=>re.test(text));
     if(payment) text=text.replace(payment[1],"");
-    const memo=text.replace(/^[。、,でに]+/,"").replace(/(?:で使った|使った|を?買った|を?購入した|を?購入|払った|支払った|でした|です|で支払い|で払った|[。、,でをに])+$/g,"").replace(/^[。、,でに]+/,"").replace(/[、,]+/g," ");
+    // 文末の支払い表現だけを落とし、店名や品名を残す。
+    const memo=text.replace(/^[。、,でに]+/,"")
+      .replace(/[。、,!?]+$/,"")
+      .replace(/(?:使|買|支払|払)(?:った|いました|います|って(?:い?ます|いた|る))(?:(?:んです|んだけど|のですが|です)(?:けど)?|よ|ね)?$|(?:購入|支払い|決済)(?:しました|した|してい?ます)?$|でした$|です$/,"")
+      .replace(/[。、,でをに]+$/,"").replace(/[、,]+/g," ");
     const explicit=CATS.expense.find(c=>memo.includes(c.name));
     const rules=[["health",/病院|薬局|診察/],["daily",/洗剤|ティッシュ|トイレットペーパー/],["fun",/アニメ|グッズ|映画|課金|ゲーム/],["transit",/ガソリン|電車|バス代|駐車/],["food",/スーパー|コンビニ|ランチ|カフェ|お菓子|パン|おにぎり|食事|ご飯|コーヒー|弁当/]];
     const cat=explicit?.k||rules.find(([,re])=>re.test(memo))?.[0]||classifyStore(memo).cat;
@@ -1397,7 +1401,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
       try{session.rec?.abort()}catch{}
     }
     field.readOnly=false;
-    $("listen").textContent=field.value?"🎙 続きを話す":"🎙 話す";
+    $("listen").textContent=android?"別の方法で試す（ブラウザのマイク）":field.value?"🎙 続きを話す":"🎙 話す";
     $("voiceStatus").textContent=message;
   }
   function closeVoice(){
@@ -1407,8 +1411,14 @@ window.KAKEIBO_EMBEDDED = null;</script>
   $("voiceOpen").onclick=()=>{
     field.value="";
     $("listen").hidden=!Speech;
+    if(android){
+      const tip=$("voiceTitle").nextElementSibling;
+      tip.textContent="下の文字欄を押し、キーボードのマイクで話してください。例：今日、クレジットカードで2,520円、ダイソーで使ってます。";
+      $("voiceClose").before($("listen"),$("voiceDialog").querySelector(".hint"));
+    }
     finishVoice(android||!Speech?"キーボードのマイクを押して話してください。":voiceHint);
     $("voiceDialog").classList.add("show");
+    $("voiceDialog").querySelector(".sheet").scrollTop=0;
     (android||!Speech?field:$("listen")).focus();
   };
   $("voiceClose").onclick=closeVoice;

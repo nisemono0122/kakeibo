@@ -307,7 +307,7 @@
   .stat+.stat{border-top:1px solid var(--line)}
   .summary .t{font-size:14px;margin:0}
   .summary .v{color:var(--ink)}
-  .dock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,520px);display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);box-shadow:0 -3px 20px #24225110;z-index:20;padding:9px 0 calc(9px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+  .dock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,520px);display:grid;grid-template-columns:repeat(6,1fr);background:var(--card);box-shadow:0 -3px 20px #24225110;z-index:20;padding:9px 0 calc(9px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
   .dock button{border:0;background:none;font-size:14px;color:var(--sub);cursor:pointer;padding:0}
   .dock button.on{color:var(--accent);font-weight:700}
   .dock .fab{position:static;transform:none;background:#5351bc;color:white;font-size:28px;width:48px;height:48px;border-radius:50%;justify-self:center}
@@ -335,6 +335,12 @@
     .dock{max-width:620px;width:620px}
     .sheet{max-width:580px}
   }
+
+  #spoken{display:block;width:100%;padding:12px;font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+  #voiceStatus{font-size:14px;min-height:22px;color:var(--ink)}
+  #voiceOpen{color:var(--accent);font-weight:700}
+  #voiceApply:disabled{opacity:.45}
+  @media(max-width:420px){.dock button:not(.fab){font-size:12px}}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-f-192.png">
@@ -403,10 +409,24 @@
 <nav class="dock" aria-label="メインメニュー">
   <button id="homeJump" class="on">ホーム</button><button id="listJump">履歴</button>
   <button class="fab" id="fab" aria-label="記録する">＋</button>
+  <button id="voiceOpen" aria-label="音声入力">🎙 音声</button>
   <button id="analysisJump">分析</button><button id="openSettings">設定</button>
 </nav>
 
 <!-- 記録モーダル -->
+<div class="modal" id="voiceDialog" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
+  <div class="sheet">
+    <h3 id="voiceTitle">声で支出を入力</h3>
+    <p>「昨日、セブンでお弁当650円、楽天カード」のように、1件ずつ話してください。</p>
+    <button class="save" id="listen">🎙 話す</button>
+    <p class="hint">音声の認識にブラウザ提供元のサーバーが使われる場合があります。家計簿には録音を保存しません。</p>
+    <label for="spoken">聞き取った内容（修正できます）</label>
+    <textarea id="spoken" rows="3" placeholder="例：スーパーで2,000円、現金"></textarea>
+    <p id="voiceStatus" role="status"></p>
+    <button class="save" id="voiceApply">入力内容を確認する</button>
+    <button class="ghost" id="voiceClose">キャンセル</button>
+  </div>
+</div>
 <div class="modal" id="modal">
   <div class="sheet">
     <h3 id="modalTitle">記録する</h3>
@@ -531,7 +551,7 @@ window.KAKEIBO_EMBEDDED = null;</script>
 (function(){
   "use strict";
   // 自動更新：公開側の version.json が新しければキャッシュを回避して再読み込み
-  const APP_VERSION = "v18";
+  const APP_VERSION = "v19";
   (async function(){
     try{
       const r = await fetch("version.json?t="+Date.now(), {cache:"no-store"});
@@ -1326,6 +1346,98 @@ window.KAKEIBO_EMBEDDED = null;</script>
   }
   const closeModal = ()=>{ $("modal").classList.remove("show"); editingId = null; };
 
+  // 支出1件の下書き。保存処理は通常の入力画面だけで行う。
+  function voiceDraft(raw){
+    let text=raw.normalize("NFKC").replace(/\s+/g,"").replace(/(\d),(?=\d{3}(?:,|円|万|千|$))/g,"$1");
+    const amounts=[...text.matchAll(/[0-9〇零一二三四五六七八九十百千万]+円/g)];
+    if(amounts.length!==1 || /[.点−-]\d+円|円引|円割引/.test(text)) throw Error("支出1件の金額を「650円」のように円付きで入力してください。");
+    function number(s){
+      const digits=s.replace(/[〇零一二三四五六七八九]/g,c=>String(Math.max(0,"零一二三四五六七八九".indexOf(c))));
+      const parts=digits.match(/^(?:(\d*)万)?(?:(\d*)千)?(?:(\d*)百)?(?:(\d*)十)?(\d*)$/);
+      if(!parts) return NaN;
+      return [10000,1000,100,10].reduce((sum,u,i)=>sum+(parts[i+1]===undefined?0:Number(parts[i+1]||1)*u),Number(parts[5]));
+    }
+    const amount=number(amounts[0][0].slice(0,-1));
+    if(!(amount>0 && amount<=999999999)) throw Error("金額を1〜9桁の数字で確認してください。");
+    text=text.replace(amounts[0][0],"");
+    const d=new Date();
+    const dateToken=text.match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日|一昨日|おととい|昨日|きのう|今日|きょう|さっき/);
+    if(dateToken){
+      const [token,y,m,day]=dateToken;
+      if(m){
+        d.setFullYear(Number(y||d.getFullYear()),Number(m)-1,Number(day));
+        if(d.getMonth()+1!==Number(m)||d.getDate()!==Number(day)) throw Error("日付を確認してください。");
+      }else d.setDate(d.getDate()-(/一昨日|おととい/.test(token)?2:/昨日|きのう/.test(token)?1:0));
+      text=text.replace(token,"");
+    }
+    if(/\d+日前|先週|先月|明日|\d+日|\d+月|\d+\/\d+/.test(text)) throw Error("日付は「昨日」「一昨日」「1月2日」などで指定してください。");
+    const date=monthKey(d)+"-"+pad(d.getDate());
+    const payments=[["credit",/(?:楽天|クレジット|イオン|三井住友|JCB|VISA)?カード|クレカ/i],["emoney",/電子マネー|PayPay|ペイペイ|Suica|スイカ|楽天ペイ|交通系IC/i],["bank",/口座引き?落とし?|口座振替/],["cash",/現金/]];
+    const payment=payments.find(([,re])=>re.test(text));
+    if(payment) text=text.replace(payment[1],"");
+    const memo=text.replace(/(?:を?買った|を?購入した|を?購入|払った|支払った|でした|です|で支払い|で払った|[。、,でをに])+$/g,"").replace(/^[。、,でに]+/,"").replace(/[、,]+/g," ");
+    const explicit=CATS.expense.find(c=>memo.includes(c.name));
+    const rules=[["health",/病院|薬局|診察/],["daily",/洗剤|ティッシュ|トイレットペーパー/],["fun",/アニメ|グッズ|映画|課金|ゲーム/],["transit",/ガソリン|電車|バス代|駐車/],["food",/スーパー|コンビニ|ランチ|カフェ|お菓子|パン|おにぎり|食事|ご飯|コーヒー|弁当/]];
+    const cat=explicit?.k||rules.find(([,re])=>re.test(memo))?.[0]||classifyStore(memo).cat;
+    return {amount:String(amount),date,memo,cat:SAVING_KEYS.has(cat)?"other":cat,pay:payment?.[0]||"cash",defaultPay:!payment};
+  }
+
+  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+  let listening=null;
+  const voiceHint="文字欄に直接入力するか、キーボードのマイクを使えます。";
+  function voiceState(session,msg){
+    listening=session;
+    $("listen").textContent=session?"■ 聞き取りを終了":"🎙 話す";
+    $("spoken").readOnly=!!session;
+    $("voiceApply").disabled=!!session;
+    $("voiceStatus").textContent=msg;
+  }
+  function closeVoice(){
+    const old=listening;
+    voiceState(null,"");
+    if(old) old.abort();
+    $("voiceDialog").classList.remove("show");
+  }
+  $("voiceOpen").onclick=()=>{
+    $("spoken").value="";
+    $("listen").hidden=!Speech;
+    voiceState(null,voiceHint);
+    $("voiceDialog").classList.add("show");
+    (Speech?$("listen"):$("spoken")).focus();
+  };
+  $("voiceClose").onclick=closeVoice;
+  $("voiceDialog").onclick=e=>{if(e.target===$("voiceDialog")) closeVoice()};
+  document.addEventListener("keydown",e=>{if(e.key==="Escape" && $("voiceDialog").classList.contains("show")) closeVoice()});
+  $("listen").onclick=()=>{
+    if(listening){ listening.stop(); return; }
+    try{
+      const rec=new Speech();
+      rec.lang="ja-JP";
+      rec.interimResults=false;
+      rec.onresult=e=>{
+        if(listening!==rec) return;
+        $("spoken").value=e.results[0][0].transcript;
+        voiceState(null,"内容を確認してください。もう一度話すと上書きします。");
+      };
+      rec.onerror=e=>{
+        if(listening!==rec) return;
+        voiceState(null,(e.error==="not-allowed"?"マイクの使用が許可されていません。":"聞き取れませんでした。")+voiceHint);
+      };
+      rec.onend=()=>{if(listening===rec) voiceState(null,"聞き取れませんでした。"+voiceHint)};
+      voiceState(rec,"聞き取り中です…");
+      rec.start();
+    }catch{voiceState(null,voiceHint)}
+  };
+  $("voiceApply").onclick=()=>{
+    let draft;
+    try{draft=voiceDraft($("spoken").value)}
+    catch(e){$("voiceStatus").textContent=e.message;return}
+    const {amount,date,memo,cat,pay,defaultPay}=draft;
+    closeVoice();
+    openModalWith({type:"expense",cat,pay,billed:false,ivc:"consume",regret:2,level:"blue"},amount,date,memo,null,
+      date+" ・ "+catInfo("expense",cat).name+" ・ "+payInfo(pay).name+(defaultPay?"（指定なし）":"")+"　確認して保存してください");
+    $("modal").querySelector(".sheet").scrollTop=0;
+  };
   $("fab").onclick = openModal;
   $("cancel").onclick = closeModal;
   $("modal").onclick = e => { if(e.target===$("modal")) closeModal(); };
